@@ -22,3 +22,8 @@ policylens_graph.json
 .pytest_cache/
 .coverage
 htmlcov/
+
+# docreview prototype
+synthetic_claims/
+*.sqlite3
+scoring/results/
