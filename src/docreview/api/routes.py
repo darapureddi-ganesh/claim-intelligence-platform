@@ -51,21 +51,6 @@ def _process(request: Request, claim_file_id: str) -> None:
         c.close()
 
 
-def _new_claim_file(c: sqlite3.Connection, policy_id: str, claim_ref: str | None,
-                    docs: list[tuple[str, str, str | None, str]]) -> str:
-    """docs: (filename, file_path, doc_type, variant)."""
-    claim_file_id = db.new_id()
-    with c:
-        c.execute("INSERT INTO claim_file (id, claim_ref, status, policy_id, created_at) VALUES (?, ?, 'queued', ?, ?)",
-                  (claim_file_id, claim_ref, policy_id, db.now()))
-        for filename, path, doc_type, variant in docs:
-            doc_id = db.new_id()
-            c.execute("INSERT INTO document (id, claim_file_id, filename, file_path, doc_type, variant) "
-                      "VALUES (?, ?, ?, ?, ?, ?)", (doc_id, claim_file_id, filename, path, doc_type, variant))
-            audit.write(c, "system", "upload", "document", doc_id, claim_file_id)
-    return claim_file_id
-
-
 @router.post("/v1/claim-files", status_code=202)
 async def upload(request: Request, background: BackgroundTasks, files: list[UploadFile] = File(...),
                  policy_id: str = Form(..., min_length=1, max_length=100), claim_ref: str | None = Form(None),
@@ -88,7 +73,7 @@ async def upload(request: Request, background: BackgroundTasks, files: list[Uplo
         path = folder / f"{i}_{name}"
         path.write_bytes(data)
         docs.append((name, str(path), None, "unknown"))
-    claim_file_id = _new_claim_file(c, policy_id, claim_ref, docs)
+    claim_file_id = pipeline.create_claim_file(c, policy_id, claim_ref, docs)
     background.add_task(_process, request, claim_file_id)
     return {"id": claim_file_id, "status": "queued"}
 
@@ -113,7 +98,7 @@ def dev_load(body: DevLoad, request: Request, background: BackgroundTasks,
         fail(404, "not_found", "no such synthetic claim folder")
     docs = [(name.format(v=body.variant), str(folder / name.format(v=body.variant)), doc_type, body.variant)
             for doc_type, name in DEV_FILES if (folder / name.format(v=body.variant)).exists()]
-    claim_file_id = _new_claim_file(c, "demo-policy", folder.name, docs)
+    claim_file_id = pipeline.create_claim_file(c, "demo-policy", folder.name, docs)
     background.add_task(_process, request, claim_file_id)
     return {"id": claim_file_id, "status": "queued"}
 

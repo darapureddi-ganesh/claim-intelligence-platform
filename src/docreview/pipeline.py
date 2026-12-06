@@ -13,7 +13,7 @@ import sqlite3
 import threading
 
 from src.docreview import audit
-from src.docreview.db import new_id
+from src.docreview.db import new_id, now
 from src.docreview.policy.clause_index import ClauseIndex
 from src.docreview.reader.page_reader import ReadFailed, ReadResult
 from src.docreview.rules.engine import finding_text, run_rules
@@ -27,6 +27,21 @@ log = logging.getLogger(__name__)
 _GPU = threading.Lock()
 
 AMOUNT_FIELDS = {"grand_total"}
+
+
+def create_claim_file(conn: sqlite3.Connection, policy_id: str, claim_ref: str | None,
+                      docs: list[tuple[str, str, str | None, str]]) -> str:
+    """docs: (filename, file_path, doc_type, variant). Status starts as queued."""
+    claim_file_id = new_id()
+    with conn:
+        conn.execute("INSERT INTO claim_file (id, claim_ref, status, policy_id, created_at) "
+                     "VALUES (?, ?, 'queued', ?, ?)", (claim_file_id, claim_ref, policy_id, now()))
+        for filename, path, doc_type, variant in docs:
+            doc_id = new_id()
+            conn.execute("INSERT INTO document (id, claim_file_id, filename, file_path, doc_type, variant) "
+                         "VALUES (?, ?, ?, ?, ?, ?)", (doc_id, claim_file_id, filename, path, doc_type, variant))
+            audit.write(conn, "system", "upload", "document", doc_id, claim_file_id)
+    return claim_file_id
 
 
 def process_claim_file(conn: sqlite3.Connection, claim_file_id: str, reader, clauses: ClauseIndex,
