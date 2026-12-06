@@ -14,12 +14,13 @@ Confidence = Literal["high", "medium", "low"]
 FindingKind = Literal["clause_issue", "missing_document"]
 
 # The 15 answer-key fields, plus two the rules need (R3, R4).
-FIELD_NAMES = [
+FieldName = Literal[
     "patient_name", "age", "gender", "uhid", "policy_number", "policy_inception_date",
     "hospital_name", "admission_date", "discharge_date", "treating_doctor",
     "diagnosis_primary", "procedure", "bill_number", "grand_total", "room_type",
     "diagnosis_secondary", "history_text",
 ]
+FIELD_NAMES = list(get_args(FieldName))
 
 
 class LineItem(BaseModel):
@@ -32,7 +33,7 @@ class LineItem(BaseModel):
 
 
 class ExtractedField(BaseModel):
-    name: str
+    name: FieldName
     value: str | None
     quote: str | None
     confidence: Confidence

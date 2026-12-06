@@ -8,6 +8,10 @@ import pytest
 GENERATOR = Path(__file__).resolve().parents[2] / "scripts" / "make_claims.py"
 
 
+def pytest_configure(config):
+    config.addinivalue_line("markers", "live: calls Ollama; runs only with DOCREVIEW_LIVE=1")
+
+
 @pytest.fixture(scope="session")
 def claims_dir(tmp_path_factory) -> Path:
     """Fresh synthetic claims from scripts/make_claims.py, once per test run."""
