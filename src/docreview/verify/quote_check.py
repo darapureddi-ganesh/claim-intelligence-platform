@@ -16,6 +16,8 @@ from src.docreview.schemas import FindingKind, QuoteStatus
 _CURRENCY = re.compile(r"₹|\b(?:rs|inr)\b\.?")
 _SPACE = re.compile(r"\s+")
 _DIGITS = re.compile(r"\D")
+_AMOUNT = re.compile(r"(?:rs )?\d[\d,]*(?:\.\d+)?")
+_NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 
 
 def normalise(s: str) -> str:
@@ -47,6 +49,23 @@ def check_quote(quote: str | None, text: str, fuzzy_threshold: float | None = 0.
             # fuzzy forgives letters and punctuation, never digits: Rs. 7,500 must not pass for Rs. 6,500
             return "verified_fuzzy"
     return "could_not_verify"
+
+
+def value_in_quote(value: str | None, quote: str | None) -> bool:
+    """The value must come from its quote: 'She is 34 years' is not supported by '34 years'.
+    A bare amount is compared as a number: '121900' is in 'Rs. 1,21,900.00'."""
+    v, q = normalise(str(value or "")), normalise(quote or "")
+    if not v or not q:
+        return False
+    if v in q:
+        return True
+    if _AMOUNT.fullmatch(v):
+        return _number(v) in {_number(n) for n in _NUMBER.findall(q)}
+    return False
+
+
+def _number(s: str) -> float:
+    return float(s.removeprefix("rs ").replace(",", ""))
 
 
 def is_shown(kind: FindingKind, doc_quote_status: QuoteStatus | None, clause_quote_verified: bool) -> bool:

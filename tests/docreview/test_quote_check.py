@@ -2,7 +2,7 @@
 
 import time
 
-from src.docreview.verify.quote_check import check_quote, is_shown, normalise
+from src.docreview.verify.quote_check import check_quote, is_shown, normalise, value_in_quote
 
 PAGE = """SUNRISE MULTISPECIALITY HOSPITAL
 Bill No: SMH/26/004417     UHID: UH-26-104382
@@ -71,3 +71,19 @@ def test_fuzzy_speed_on_a_long_quote():
     t = time.perf_counter()
     assert check_quote(quote, page) == "could_not_verify"
     assert time.perf_counter() - t < 2.0
+
+
+def test_value_must_come_from_its_quote():
+    # seen live: value "She is 34 years" with quote "34 years"
+    assert value_in_quote("34", "34 years")
+    assert not value_in_quote("She is 34 years", "34 years")
+    assert value_in_quote("Arjun Mehta", "Patient Name: Arjun Mehta")
+    assert not value_in_quote("Arjun Mehra", "Arjun Mehta")
+    assert not value_in_quote("", "34 years")
+
+
+def test_amount_value_compared_as_a_number():
+    assert value_in_quote("121900", "Rs. 1,21,900.00")
+    assert value_in_quote("121900.00", "Rs. 1,21,900.00")
+    assert value_in_quote("Rs. 26,000", "Rs. 26,000.00")
+    assert not value_in_quote("120900", "Rs. 1,21,900.00")

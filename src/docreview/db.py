@@ -34,7 +34,19 @@ CREATE TABLE IF NOT EXISTS page (
   doc_class TEXT,
   class_confidence REAL,
   transcript TEXT,
-  seconds REAL
+  seconds REAL,
+  model TEXT
+);
+CREATE TABLE IF NOT EXISTS line_item (
+  id TEXT PRIMARY KEY,
+  page_id TEXT NOT NULL REFERENCES page(id),
+  description TEXT NOT NULL,
+  qty INTEGER,
+  rate REAL,
+  amount REAL,
+  description_quote TEXT,
+  amount_quote TEXT,
+  quote_status TEXT NOT NULL CHECK (quote_status IN ('verified','verified_fuzzy','could_not_verify'))
 );
 CREATE TABLE IF NOT EXISTS extracted_field (
   id TEXT PRIMARY KEY,
@@ -81,7 +93,8 @@ CREATE TABLE IF NOT EXISTS audit_log (
   action TEXT NOT NULL CHECK (action IN
     ('upload','view','read_page','finding_created','decision','export','outcome')),
   entity TEXT NOT NULL,
-  entity_id TEXT NOT NULL
+  entity_id TEXT NOT NULL,
+  claim_file_id TEXT
 );
 CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit_log
   BEGIN SELECT RAISE(ABORT, 'append-only'); END;
@@ -91,7 +104,8 @@ CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit_log
 
 
 def connect(path: str = "docreview.sqlite3") -> sqlite3.Connection:
-    conn = sqlite3.connect(path)
+    # one connection per request or job, never shared; FastAPI may open it on one thread and use it on another
+    conn = sqlite3.connect(path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(DDL)

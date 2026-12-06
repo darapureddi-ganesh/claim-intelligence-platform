@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 from PIL import Image
 from pydantic import BaseModel, ValidationError
 
 from src.docreview.reader import ollama_client
 from src.docreview.reader.ollama_client import OllamaError
-from src.docreview.reader.preprocess import png_base64
+from src.docreview.reader.preprocess import page_images, png_base64
 from src.docreview.reader.prompts import PASS1_USER, PASS2_USER, SYSTEM
 from src.docreview.schemas import DocType, ExtractedField, LineItem, PageRead
 
@@ -45,9 +46,14 @@ class ReadResult:
 
 class PageReader:
     def __init__(self, model: str = "qwen3-vl:4b-instruct", fallback_model: str | None = "qwen3-vl:2b-instruct",
-                 url: str = "http://localhost:11434", num_ctx: int = 4096, timeout_s: float = 180) -> None:
+                 url: str = "http://localhost:11434", num_ctx: int = 4096, timeout_s: float = 180,
+                 max_side: int = 1280) -> None:
         self.model, self.fallback_model = model, fallback_model
-        self.url, self.num_ctx, self.timeout_s = url, num_ctx, timeout_s
+        self.url, self.num_ctx, self.timeout_s, self.max_side = url, num_ctx, timeout_s, max_side
+
+    def read_file(self, path: str | Path) -> list[ReadResult]:
+        """Every page of a PNG, JPEG or PDF file, in order."""
+        return [self.read(image) for image in page_images(path, self.max_side)]
 
     def read(self, image: Image.Image) -> ReadResult:
         start = time.perf_counter()
