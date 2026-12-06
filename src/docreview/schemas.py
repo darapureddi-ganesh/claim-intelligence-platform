@@ -53,6 +53,13 @@ class Clause(BaseModel):
     text: str
 
 
+class ClaimFacts(BaseModel):
+    """What the rules see for one claim file: gold values in tests, extracted values live."""
+    fields: dict[str, str | None]
+    line_items: list[LineItem] = []
+    doc_types: set[DocType]
+
+
 class FindingDraft(BaseModel):
     rule_id: str
     clause_id: str
