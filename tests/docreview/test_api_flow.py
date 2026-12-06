@@ -2,64 +2,12 @@
 AT-06 (FR-3), AT-07 (audit rows), AT-08 (no document text in logs), AT-09 (full flow)."""
 
 import logging
-from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from src.docreview.config import Settings
-from src.docreview.main import create_app
-from src.docreview.reader.page_reader import ReadResult
 from src.docreview.rules.engine import BANNED_WORDS
-from src.docreview.schemas import ExtractedField, LineItem, PageRead
-
-DOCS = {"discharge_summary": "discharge_summary", "bill": "hospital_bill", "policy": "policy_clauses"}
-
-
-class FakeReader:
-    """Gold PageRead per file, built from the answer key: the transcript holds every quote."""
-    model = "gold"
-
-    def __init__(self, key: dict, tamper: dict | None = None, default: str = "claim_003_rohan_iyer"):
-        self.by_folder = {c["documents"]["hospital_bill"]["clean"].split("/")[0]: c for c in key["claims"]}
-        self.tamper = tamper or {}  # field name -> (value, quote) to simulate model mistakes
-        self.default = default  # uploads are stored under a random folder
-
-    def read_file(self, path):
-        path = Path(path)
-        claim = next((c for folder, c in self.by_folder.items() if folder in str(path)), self.by_folder[self.default])
-        doc_type = next(t for word, t in DOCS.items() if word in path.name)
-        fields = [ExtractedField(name=n, value=str(f["value"]), quote=str(f["quote"]), confidence="high")
-                  for n, f in claim["fields"].items() if f["document"] == doc_type]
-        for f in fields:
-            if f.name in self.tamper:
-                f.value, f.quote = self.tamper[f.name]
-        items = [LineItem(**it) for it in claim["bill_line_items"]] if doc_type == "hospital_bill" else []
-        transcript = "\n".join([str(f["quote"]) for f in claim["fields"].values() if f["document"] == doc_type]
-                               + [f"{it.description_quote} {it.amount_quote}" for it in items])
-        page = PageRead(doc_class=doc_type, class_confidence=0.99, transcript=transcript, fields=fields,
-                        line_items=items)
-        return [ReadResult(page=page, seconds=0.01, model=self.model)]
-
-
-@pytest.fixture
-def make_client(tmp_path, claims_dir, answer_key):
-    def make(**reader_kw):
-        s = Settings(db_path=str(tmp_path / "t.sqlite3"), data_dir=str(tmp_path / "data"),
-                     synthetic_dir=str(claims_dir), clauses_path=str(claims_dir / "answer_key.json"), dev=True)
-        return TestClient(create_app(s, reader=FakeReader(answer_key, **reader_kw)))
-    return make
-
-
-@pytest.fixture
-def client(make_client):
-    return make_client()
-
-
-def dev_load(client, folder, variant="clean"):
-    r = client.post("/v1/claim-files/dev-load", json={"folder": folder, "variant": variant})
-    assert r.status_code == 202, r.text
-    return client.get(f"/v1/claim-files/{r.json()['id']}").json()  # TestClient runs the background task first
+from src.docreview.schemas import ExtractedField
+from tests.docreview.fakes import FakeReader, dev_load
 
 
 # AT-09
@@ -196,3 +144,23 @@ def test_failed_read_marks_the_claim_failed(make_client, answer_key):
     client.app.state.reader.read_file = lambda path: (_ for _ in ()).throw(ReadFailed("out_of_memory"))
     cf = dev_load(client, "claim_001_arjun_mehta")
     assert (cf["status"], cf["error_code"]) == ("failed", "out_of_memory")
+
+
+def test_discharge_summary_wins_for_clinical_fields(make_client, answer_key):
+    # seen live: the bill's "Laparoscopic appendectomy" was read first and beat the discharge summary
+    class BillAlsoHasProcedure(FakeReader):
+        def read_file(self, path):
+            [result] = super().read_file(path)
+            if result.page.doc_class == "hospital_bill":
+                result.page.fields.append(ExtractedField(name="procedure", value="Laparoscopic appendectomy",
+                                                         quote="Laparoscopic appendectomy", confidence="high"))
+                result.page.transcript += "\nLaparoscopic appendectomy"
+            return [result]
+
+    client = make_client()
+    client.app.state.reader = BillAlsoHasProcedure(answer_key)
+    cf = dev_load(client, "claim_001_arjun_mehta")
+    from src.docreview import db, pipeline
+    conn = db.connect(client.app.state.settings.db_path)
+    assert pipeline.claim_facts(conn, cf["id"]).fields["procedure"] == "Laparoscopic appendectomy (13-09-2026)"
+    conn.close()

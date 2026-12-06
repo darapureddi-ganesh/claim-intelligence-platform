@@ -7,12 +7,17 @@ from __future__ import annotations
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from pathlib import Path
+
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
 from src.docreview.api.routes import router
 from src.docreview.config import Settings
 from src.docreview.reader.page_reader import PageReader
+
+STATIC = Path(__file__).parent / "static"
 
 
 def create_app(settings: Settings | None = None, reader=None) -> FastAPI:
@@ -35,6 +40,12 @@ def create_app(settings: Settings | None = None, reader=None) -> FastAPI:
                             status_code=422)
 
     app.include_router(router)
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+    @app.get("/", include_in_schema=False)
+    def screen():
+        return FileResponse(STATIC / "index.html")
+
     return app
 
 

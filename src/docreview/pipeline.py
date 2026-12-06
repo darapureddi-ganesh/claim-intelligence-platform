@@ -27,6 +27,7 @@ log = logging.getLogger(__name__)
 _GPU = threading.Lock()
 
 AMOUNT_FIELDS = {"grand_total"}
+CLINICAL_FIELDS = {"diagnosis_primary", "diagnosis_secondary", "procedure", "history_text", "treating_doctor"}
 
 
 def create_claim_file(conn: sqlite3.Connection, policy_id: str, claim_ref: str | None,
@@ -133,9 +134,13 @@ def claim_facts(conn: sqlite3.Connection, claim_file_id: str) -> ClaimFacts:
     """What the rules may use: only values whose quotes were found on the page (FR-1)."""
     pages = "SELECT p.id FROM page p JOIN document d ON d.id = p.document_id WHERE d.claim_file_id = ?"
     fields: dict[str, str | None] = {}
-    for row in conn.execute(f"SELECT name, value FROM extracted_field WHERE page_id IN ({pages}) "
-                            "AND quote_status != 'could_not_verify' ORDER BY rowid", (claim_file_id,)):
-        fields.setdefault(row["name"], row["value"])  # first page that has it wins
+    rows = conn.execute(f"SELECT f.name, f.value, p.doc_class FROM extracted_field f JOIN page p ON p.id = f.page_id "
+                        f"WHERE f.page_id IN ({pages}) AND f.quote_status != 'could_not_verify' ORDER BY f.rowid",
+                        (claim_file_id,)).fetchall()
+    # clinical facts come from the discharge summary; a bill line's shorter wording must not win
+    rows.sort(key=lambda r: not (r["name"] in CLINICAL_FIELDS and r["doc_class"] == "discharge_summary"))
+    for row in rows:
+        fields.setdefault(row["name"], row["value"])  # otherwise the first page that has it wins
     items = [LineItem(**{k: row[k] for k in row.keys()}) for row in conn.execute(
         f"SELECT description, qty, rate, amount, description_quote, amount_quote FROM line_item "
         f"WHERE page_id IN ({pages}) AND quote_status != 'could_not_verify' ORDER BY rowid", (claim_file_id,))]

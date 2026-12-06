@@ -78,6 +78,15 @@ async def upload(request: Request, background: BackgroundTasks, files: list[Uplo
     return {"id": claim_file_id, "status": "queued"}
 
 
+@router.get("/v1/claim-files/dev-folders")
+def dev_folders(s: Settings = Depends(settings)):
+    """Synthetic claim folders the screen can load (dev only)."""
+    if not s.dev:
+        fail(404, "not_found", "dev-load is off; set DOCREVIEW_DEV=1")
+    root = Path(s.synthetic_dir)
+    return sorted(p.name for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
+
+
 class DevLoad(BaseModel):
     folder: str
     variant: Literal["clean", "messy"] = "clean"
@@ -122,6 +131,19 @@ def _findings(c: sqlite3.Connection, claim_file_id: str) -> list[dict]:
     return out
 
 
+def _unverified(c: sqlite3.Connection, claim_file_id: str) -> dict:
+    """Fields and bill lines the rules could not use. A possible issue may be missing because of them."""
+    page_ids = "SELECT p.id FROM page p JOIN document d ON d.id = p.document_id WHERE d.claim_file_id = ?"
+    def count(table: str) -> int:
+        return c.execute(f"SELECT COUNT(*) FROM {table} WHERE quote_status = 'could_not_verify' "
+                         f"AND page_id IN ({page_ids})", (claim_file_id,)).fetchone()[0]
+    return {"fields": count("extracted_field"), "line_items": count("line_item")}
+
+
+UNVERIFIED_WARNING = ("{fields} field(s) and {line_items} bill line(s) could not be verified against the page, "
+                      "so the rules did not use them. A possible issue may be missing: check the original pages.")
+
+
 def _outcome(c: sqlite3.Connection, claim_file_id: str) -> dict | None:
     row = c.execute("SELECT adjuster_name, outcome_note, decided_at FROM claim_outcome WHERE claim_file_id = ?",
                     (claim_file_id,)).fetchone()
@@ -149,7 +171,7 @@ def get_claim_file(claim_file_id: str, c: sqlite3.Connection = Depends(conn)):
             "policy_id": cf["policy_id"], "documents": documents, "fields": fields, "line_items": items,
             "findings": [f for f in findings if f["shown"]],
             "could_not_verify": [f for f in findings if not f["shown"]],
-            "outcome": _outcome(c, claim_file_id)}
+            "unverified": _unverified(c, claim_file_id), "outcome": _outcome(c, claim_file_id)}
 
 
 @router.get("/v1/pages/{page_id}/image")
@@ -211,14 +233,18 @@ def report(claim_file_id: str, format: Literal["md", "json"] = "md", c: sqlite3.
     cf = _claim_row(c, claim_file_id)
     findings = _findings(c, claim_file_id)
     outcome = _outcome(c, claim_file_id)
+    unverified = _unverified(c, claim_file_id)
     with c:
         audit.write(c, "system", "export", "claim_file", claim_file_id, claim_file_id)
     if format == "json":
         return {"claim_file_id": claim_file_id, "claim_ref": cf["claim_ref"], "status": cf["status"],
                 "findings": [f for f in findings if f["shown"]],
-                "could_not_verify": [f for f in findings if not f["shown"]], "outcome": outcome}
+                "could_not_verify": [f for f in findings if not f["shown"]], "unverified": unverified,
+                "outcome": outcome}
     lines = [f"# Review report: {cf['claim_ref'] or claim_file_id}", "",
              "Findings are possible issues for the adjuster to review. They are not a decision on the claim.", ""]
+    if unverified["fields"] or unverified["line_items"]:
+        lines += ["**" + UNVERIFIED_WARNING.format(**unverified) + "**", ""]
     for f in findings:
         lines += [f"## {f['clause_id']} ({f['rule_id']}){'' if f['shown'] else ' - could not verify'}",
                   f"- {f['text']}", f"- Clause: \"{f['clause_quote']}\""]

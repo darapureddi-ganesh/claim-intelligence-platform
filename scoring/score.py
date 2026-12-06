@@ -52,12 +52,13 @@ def score_claim(reader, claim: dict, root: Path, variant: str, clauses, fuzzy_th
     pages = conn.execute("SELECT p.id, p.doc_class, p.seconds, d.doc_type FROM page p "
                          "JOIN document d ON d.id = p.document_id").fetchall()
     rows = conn.execute("SELECT name, value, quote_status FROM extracted_field ORDER BY rowid").fetchall()
+    seen_by_rules = pipeline.claim_facts(conn, cid).fields
     fields = {}
     for name, want in ((n, f["value"]) for n, f in claim["fields"].items()):
         got = [r for r in rows if r["name"] == name]
         usable = [r for r in got if r["quote_status"] != "could_not_verify"]
         fields[name] = {
-            "usable_correct": bool(usable) and same(usable[0]["value"], want),  # what the rules see
+            "usable_correct": same(seen_by_rules.get(name), want),
             "any_correct": any(same(r["value"], want) for r in got),
             "returned": len(got),
             "verified_but_wrong": sum(not same(r["value"], want) for r in usable),

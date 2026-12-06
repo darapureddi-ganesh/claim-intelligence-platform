@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claim document review</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header>
+  <h1>Claim document review <small>prototype, synthetic data only</small></h1>
+  <label>Adjuster name <input id="adjuster" autocomplete="name" maxlength="100"></label>
+</header>
+
+<section id="load" aria-label="Open a claim file">
+  <form id="dev-form" hidden>
+    <label>Synthetic claim <select id="dev-folder"></select></label>
+    <label>Scan <select id="dev-variant"><option>clean</option><option>messy</option></select></label>
+    <button>Load</button>
+  </form>
+  <form id="upload-form">
+    <label>Documents <input type="file" id="files" accept=".png,.jpg,.jpeg,.pdf" multiple required></label>
+    <label>Policy id <input id="policy-id" required maxlength="100"></label>
+    <button>Upload</button>
+  </form>
+  <p id="status" role="status" aria-live="polite"></p>
+</section>
+
+<main id="review" hidden>
+  <section id="viewer" aria-label="Original pages">
+    <nav id="pages" aria-label="Pages"></nav>
+    <img id="page-img" alt="Selected page of the claim file">
+  </section>
+
+  <section id="side">
+    <h2>Possible issues</h2>
+    <p class="note">Each item is a possible issue for you to check against the clause. None is a decision on the claim.</p>
+    <p id="unverified-warning" class="warning" role="alert" hidden></p>
+    <ol id="findings"></ol>
+
+    <h2>Could not verify</h2>
+    <p class="note">The quote behind these was not found on the page, so they are not shown above.</p>
+    <ul id="unverified"></ul>
+
+    <h2>Extracted fields</h2>
+    <table id="fields">
+      <thead><tr><th>Page</th><th>Field</th><th>Value</th><th>Quote on page</th><th>Check</th></tr></thead>
+      <tbody></tbody>
+    </table>
+
+    <h2>Bill lines</h2>
+    <table id="items">
+      <thead><tr><th>Page</th><th>Description</th><th>Qty</th><th>Rate</th><th>Amount</th><th>Check</th></tr></thead>
+      <tbody></tbody>
+    </table>
+
+    <h2>Claim outcome</h2>
+    <div id="outcome"></div>
+    <form id="outcome-form">
+      <label for="outcome-note">Your outcome, in your own words</label>
+      <textarea id="outcome-note" rows="3" maxlength="4000" required></textarea>
+      <p id="outcome-hint" class="note"></p>
+      <button id="outcome-btn">Record outcome</button>
+    </form>
+
+    <p><a id="export-md" download>Export report (markdown)</a> · <a id="export-json" download>JSON</a></p>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

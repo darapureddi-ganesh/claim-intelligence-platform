@@ -2,7 +2,7 @@
 
 from scoring.score import same, score_claim, summarise, to_markdown
 from src.docreview.policy import clause_index
-from tests.docreview.test_api_flow import FakeReader
+from tests.docreview.fakes import FakeReader
 
 
 def run(answer_key, claims_dir, **reader_kw):
