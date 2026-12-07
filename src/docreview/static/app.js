@@ -136,7 +136,7 @@ function renderFields() {
   });
   $("fields").tBodies[0].replaceChildren(...rows);
 
-  const rupees = (n) => n == null ? "" : `Rs. ${Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
+  const rupees = (n) => n == null ? "" : Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2 });  // "Rs." is in the header
   $("items").tBodies[0].replaceChildren(...claim.line_items.map((it) => {
     const check = it.quote_status === "could_not_verify";
     return el("tr", { class: check ? "check" : "", "data-page": it.page_id, title: "Show this page",
